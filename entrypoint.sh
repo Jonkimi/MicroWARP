@@ -108,8 +108,28 @@ if [ -n "$PRE_WARP_GW" ] && [ -n "$PRE_WARP_DEV" ]; then
 fi
 
 echo "==> [MicroWARP] 当前出口 IP 已成功变更为："
-# 获取最新的 CF 溯源 IP (加入 5 秒强制超时，完美替代有缺陷的 & 后台执行)
-curl -s -m 5 https://1.1.1.1/cdn-cgi/trace | grep ip= || echo "⚠️ 获取超时 (可能是底层握手延迟或节点被强阻断)"
+IP=$(curl -fs --connect-timeout 5 --max-time 10 https://ifconfig.me/ip)
+
+# 检查变量是否为空。如果 curl 失败，IP 变量会是空的
+if [ -z "$IP" ]; then
+    echo "获取 IP 失败，容器即将退出并尝试重启..."
+    exit 1
+fi
+
+echo "成功获取 IP: $IP"
+# 获取最新的 CF 溯源 IP (加入 || true 防止网络波动导致脚本退出)
+#curl -s https://1.1.1.1/cdn-cgi/trace | grep ip= || true
+
+# 获取 IP 结果并存入变量，设置 5 秒连接超时
+# grep 如果匹配不到内容，返回状态码为 1
+IP_CHECK=$(curl -s --connect-timeout 5 https://1.1.1.1/cdn-cgi/trace | grep ip=)
+
+if [ -z "$IP_CHECK" ]; then
+    echo "Error: Cannot get IP address, exiting..."
+    exit 1  # 关键：以非 0 状态退出，触发 Docker 重启
+fi
+
+echo "Public IP Info: $IP_CHECK"
 
 # ==========================================
 # 4. 启动 C 语言 SOCKS5 代理服务 (带高级参数绑定)

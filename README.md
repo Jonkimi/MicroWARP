@@ -166,14 +166,17 @@ docker compose up -d                         # default: autoheal not started
 
 ### 🧪 End-to-End Verification
 
-This repository includes a stdlib-only Python E2E script `tests/socks5_e2e.py` verifying that both TCP (`1.1.1.1/cdn-cgi/trace`, `warp=on|plus`) and UDP (`myip.opendns.com` via `UDP ASSOCIATE`) egress through Cloudflare WARP:
+This repository includes a stdlib-only Python E2E script `tests/socks5_e2e.py` (default target: `127.0.0.1 40000`) verifying that TCP (`1.1.1.1/cdn-cgi/trace`, `warp=on|plus`), UDP (`myip.opendns.com` via `UDP ASSOCIATE`), and IPv6 TCP/UDP (`2606:4700:4700::1111` + `myip.opendns.com` AAAA, controllable via `--ipv6-mode auto|required|skip`) egress through Cloudflare WARP:
 
 ```bash
-# WireGuard (TCP + 4 concurrent UDP sessions)
-python3 tests/socks5_e2e.py 127.0.0.1 40000 --udp-concurrency 4 --direct-ip <HOST_PUBLIC_IP>
+# Quick check using defaults (127.0.0.1 40000, auto IPv6 probe)
+python3 tests/socks5_e2e.py
+
+# WireGuard (TCP + 4 concurrent UDP + require IPv6 TCP/UDP)
+python3 tests/socks5_e2e.py 127.0.0.1 40000 --udp-concurrency 4 --ipv6-mode required --direct-ip <HOST_PUBLIC_IP>
 
 # With authentication
-python3 tests/socks5_e2e.py 127.0.0.1 40000 --user admin --password change_me --udp-concurrency 4
+python3 tests/socks5_e2e.py --user admin --password change_me --udp-concurrency 4
 
 # MASQUE full socks (via container IP with strict LimitUDP client binding)
 python3 tests/socks5_e2e.py <CONTAINER_IP> 1080 --udp-concurrency 3 --udp-client-addr bind
@@ -341,14 +344,17 @@ docker compose up -d                         # 默认：不启动 autoheal
 
 ### 🧪 端到端测试（E2E）
 
-仓库内置纯 Python 标准库编写的 `tests/socks5_e2e.py`，用于校验 TCP（`1.1.1.1/cdn-cgi/trace` 返回 `warp=on|plus`）与 UDP（经 `UDP ASSOCIATE` 查询 `myip.opendns.com`）均走 Cloudflare WARP 出口：
+仓库内置纯 Python 标准库编写的 `tests/socks5_e2e.py`（默认目标 `127.0.0.1 40000`），用于校验 TCP（`1.1.1.1/cdn-cgi/trace` 返回 `warp=on|plus`）、UDP（经 `UDP ASSOCIATE` 查询 `myip.opendns.com`）以及 IPv6 TCP/UDP（`2606:4700:4700::1111` + `myip.opendns.com` AAAA，可通过 `--ipv6-mode auto|required|skip` 控制）均走 Cloudflare WARP 出口：
 
 ```bash
-# WireGuard 路径（TCP + 4 路并发 UDP）
-python3 tests/socks5_e2e.py 127.0.0.1 40000 --udp-concurrency 4 --direct-ip <宿主机公网IP>
+# 默认参数快速校验（127.0.0.1 40000，自动探测 IPv6）
+python3 tests/socks5_e2e.py
+
+# WireGuard 路径（TCP + 4 路并发 UDP + 强制校验 IPv6 出口）
+python3 tests/socks5_e2e.py 127.0.0.1 40000 --udp-concurrency 4 --ipv6-mode required --direct-ip <宿主机公网IP>
 
 # 带认证校验
-python3 tests/socks5_e2e.py 127.0.0.1 40000 --user admin --password change_me --udp-concurrency 4
+python3 tests/socks5_e2e.py --user admin --password change_me --udp-concurrency 4
 
 # MASQUE full socks（通过容器内网 IP + 绑定真实源端口）
 python3 tests/socks5_e2e.py <容器IP> 1080 --udp-concurrency 3 --udp-client-addr bind

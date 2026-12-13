@@ -10,6 +10,9 @@ set -eu
 WG_CONF="${WG_CONF:-/etc/wireguard/wg0.conf}"
 WG_DIR="$(dirname "$WG_CONF")"
 WG_IFACE="${WG_IFACE:-wg0}"
+# Rendered per-start runtime config so persistent WG_CONF is never mutated
+# (switching ENABLE_IPV6=0 -> 1 or changing ENDPOINT_IP/MTU stays lossless).
+WG_RUNTIME_CONF="/tmp/${WG_IFACE}.conf"
 WG_MTU="${MTU:-1280}"
 LISTEN_ADDR="${BIND_ADDR:-0.0.0.0}"
 LISTEN_PORT="${BIND_PORT:-1080}"
@@ -273,12 +276,12 @@ register_warp() {
 }
 
 # ==========================================
-# 2. Sanitize & rebuild WireGuard profile
+# 2. Render runtime WireGuard profile (non-destructive)
 # ==========================================
 sanitize_config() {
     [ -f "$WG_CONF" ] || die "配置文件不存在: $WG_CONF"
 
-    # Snapshot raw Address lines before mutation
+    # Snapshot raw Address lines from persistent WG_CONF without mutating it
     raw_address="$(grep -E '^[[:space:]]*Address[[:space:]]*=' "$WG_CONF" || true)"
     ipv4_addr="$(extract_ipv4_cidr "$raw_address")"
     ipv6_addr="$(extract_ipv6_cidr "$raw_address")"
@@ -294,13 +297,21 @@ sanitize_config() {
         die "无法从配置中解析 IPv4 Address，配置可能已损坏"
     fi
 
+    # Copy persistent WG_CONF to an ephemeral runtime file with 0600 permissions
+    # so toggling ENABLE_IPV6=0 -> 1 (or read-only mounted WG_CONF) stays lossless.
+    (
+        umask 077
+        cp "$WG_CONF" "$WG_RUNTIME_CONF"
+    )
+    chmod 600 "$WG_RUNTIME_CONF"
+
     # Drop fields we will rewrite (BusyBox-safe patterns)
     sed -i \
         -e '/^[[:space:]]*Address[[:space:]]*=/d' \
         -e '/^[[:space:]]*AllowedIPs[[:space:]]*=/d' \
         -e '/^[[:space:]]*DNS[[:space:]]*=/d' \
         -e '/^[[:space:]]*[Mm][Tt][Uu][[:space:]]*=/d' \
-        "$WG_CONF"
+        "$WG_RUNTIME_CONF"
 
     # Build Address value (dual-stack when available)
     if is_truthy "$ENABLE_IPV6" && [ -n "$ipv6_addr" ]; then
@@ -315,11 +326,11 @@ sanitize_config() {
         fi
     fi
 
-    if ! grep -q '^\[Interface\]' "$WG_CONF"; then
+    if ! grep -q '^\[Interface\]' "$WG_RUNTIME_CONF"; then
         die "配置缺少 [Interface] 段"
     fi
-    sed -i "/^\[Interface\]/a Address = ${address_value}" "$WG_CONF"
-    sed -i "/^\[Interface\]/a MTU = ${WG_MTU}" "$WG_CONF"
+    sed -i "/^\[Interface\]/a Address = ${address_value}" "$WG_RUNTIME_CONF"
+    sed -i "/^\[Interface\]/a MTU = ${WG_MTU}" "$WG_RUNTIME_CONF"
     log "MTU = ${WG_MTU}"
 
     # AllowedIPs under [Peer]
@@ -329,25 +340,25 @@ sanitize_config() {
         allowed_ips="0.0.0.0/0"
     fi
 
-    if ! grep -q '^\[Peer\]' "$WG_CONF"; then
+    if ! grep -q '^\[Peer\]' "$WG_RUNTIME_CONF"; then
         die "配置缺少 [Peer] 段"
     fi
-    sed -i "/^\[Peer\]/a AllowedIPs = ${allowed_ips}" "$WG_CONF"
+    sed -i "/^\[Peer\]/a AllowedIPs = ${allowed_ips}" "$WG_RUNTIME_CONF"
 
     # PersistentKeepalive — defeat NAT/QoS idle drops
-    if grep -qi '^[[:space:]]*PersistentKeepalive[[:space:]]*=' "$WG_CONF"; then
-        sed -i "s/^[[:space:]]*PersistentKeepalive[[:space:]]*=.*/PersistentKeepalive = ${KEEPALIVE}/g" "$WG_CONF"
+    if grep -qi '^[[:space:]]*PersistentKeepalive[[:space:]]*=' "$WG_RUNTIME_CONF"; then
+        sed -i "s/^[[:space:]]*PersistentKeepalive[[:space:]]*=.*/PersistentKeepalive = ${KEEPALIVE}/g" "$WG_RUNTIME_CONF"
     else
-        sed -i "/^\[Peer\]/a PersistentKeepalive = ${KEEPALIVE}" "$WG_CONF"
+        sed -i "/^\[Peer\]/a PersistentKeepalive = ${KEEPALIVE}" "$WG_RUNTIME_CONF"
     fi
 
     # Optional custom endpoint (IPv4 host:port or [IPv6]:port)
     if [ -n "${ENDPOINT_IP:-}" ]; then
         log "🔀 覆盖 Endpoint: ${ENDPOINT_IP}"
-        if grep -qi '^[[:space:]]*Endpoint[[:space:]]*=' "$WG_CONF"; then
-            sed -i "s|^[[:space:]]*Endpoint[[:space:]]*=.*|Endpoint = ${ENDPOINT_IP}|g" "$WG_CONF"
+        if grep -qi '^[[:space:]]*Endpoint[[:space:]]*=' "$WG_RUNTIME_CONF"; then
+            sed -i "s|^[[:space:]]*Endpoint[[:space:]]*=.*|Endpoint = ${ENDPOINT_IP}|g" "$WG_RUNTIME_CONF"
         else
-            sed -i "/^\[Peer\]/a Endpoint = ${ENDPOINT_IP}" "$WG_CONF"
+            sed -i "/^\[Peer\]/a Endpoint = ${ENDPOINT_IP}" "$WG_RUNTIME_CONF"
         fi
     fi
 }
@@ -410,10 +421,10 @@ capture_pre_warp_routes() {
 bring_up_wg() {
     log "正在启动内核级 ${WG_IFACE} 网卡..."
     # Capture stderr; do not claim success when wg-quick fails
-    if ! wg_out="$(wg-quick up "$WG_IFACE" 2>&1)"; then
+    if ! wg_out="$(wg-quick up "$WG_RUNTIME_CONF" 2>&1)"; then
         printf '%s\n' "$wg_out" >&2
         warn "尝试清理半初始化接口..."
-        wg-quick down "$WG_IFACE" >/dev/null 2>&1 || true
+        wg-quick down "$WG_RUNTIME_CONF" >/dev/null 2>&1 || true
         die "wg-quick up ${WG_IFACE} 失败，请检查 NET_ADMIN / 内核 WireGuard 模块；若 IPv6 异常可设 ENABLE_IPV6=0"
     fi
 }

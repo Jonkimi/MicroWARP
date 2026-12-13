@@ -19,6 +19,7 @@ This document catalogs all regression test cases developed and verified for Micr
 | `T17`–`T18` | MASQUE (`usque`) Path | `socks` (TCP + concurrent UDP `bind`), `l4-socks` (shared volume + UDP reply code 7) | `tests/socks5_e2e.py` + CI |
 | `T19`–`T20` | Healthcheck & Self-Healing | Adaptive `healthcheck` (`warp=on\|plus`), `EXIT_ON_NO_IP=1` fail-fast | Container tests |
 | `T21`–`T22` | CI & GHCR Publishing | `deploy-test.yml` (all 3 paths), `docker-publish.yml` multi-arch + anonymous pull | GitHub Actions |
+| `T23` | HTTP Proxy Sidecar | `socks-hub` `--profile http` opt-in startup, `warp=on\|plus` healthcheck, HTTP/HTTPS egress | Container tests |
 
 ---
 
@@ -48,6 +49,7 @@ ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f); puts "OK: #{f}" }' \
 docker compose config | grep -E '40000-40031|UDP_PUBLIC_ADDR'
 UDP_PORT=40000-40063 docker compose config | grep -E '40000-40063'
 docker compose config --services                     # microwarp only
+docker compose --profile http config --services      # microwarp + socks-hub
 docker compose --profile autoheal config --services  # microwarp + autoheal
 ```
 - **Expected**: valid YAML; `UDP_PORT` expands identically in `ports` and `environment`; `autoheal` is excluded unless the profile is active.
@@ -223,4 +225,17 @@ curl -fsSI -H "Authorization: Bearer $TOKEN" \
   -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
   https://ghcr.io/v2/jonkimi/microwarp/manifests/latest
 ```
-- **Expected**: multi-arch (`amd64` + `arm64`) index published cleanly with zero warnings and anonymous manifest fetch returns `HTTP/2 200`.
+- **Expected**: multi-arch (`amd64` + `arm64`) indexes for both `microwarp` and `microwarp-http` publish cleanly with zero warnings and anonymous manifest fetches return `HTTP/2 200`.
+
+---
+
+## 8. HTTP Proxy Sidecar (`socks-hub`)
+
+### `T23` Opt-In `--profile http` Startup & Healthcheck
+```bash
+docker compose --profile http up -d --build
+docker inspect --format '{{.State.Health.Status}}' microwarp-http
+curl -fsS --max-time 8 -x http://127.0.0.1:40001 https://1.1.1.1/cdn-cgi/trace | grep -E '^(ip|warp)='
+curl -fsS --max-time 8 -x http://127.0.0.1:40001 https://api6.ipify.org
+```
+- **Expected**: `microwarp-http` binds `127.0.0.1:40001`, transitions to `healthy`, and routes HTTP/HTTPS requests through WARP.

@@ -190,15 +190,36 @@ python3 tests/socks5_e2e.py 127.0.0.1 1082 --udp-mode rejected
 * 入站发布端口的回包路径会通过 IPv4 table 128 / IPv6 table 129 策略路由修复，避免非对称黑洞。
 * 若 `tests/socks5_e2e.py` 提示 `IPv6 unavailable`（如旧版纯 IPv4 `wg0.conf` 升级而来），请参阅 [FQA.md](FQA.md) 中的备份与重生成双栈配置命令。
 
-### 🚀 扩展用法：转换为 HTTP 代理
+### 🚀 扩展用法：转换为 HTTP 代理（`socks-hub` 容器）
 
-基于 Unix 哲学，底层镜像未内置 HTTP 解析引擎以维持轻量化。如需 HTTP 代理，推荐使用 `gost` 进行本地转换：
+基于 Unix 哲学，`microwarp` 主镜像仅保留 SOCKS5 以维持极简体积。如需 HTTP/HTTPS 代理，仓库已内置基于 [tun2proxy/socks-hub](https://github.com/tun2proxy/socks-hub) 的轻量 sidecar 容器（默认不随 `docker compose up -d` 自启，按需开启）：
 
 ```bash
-nohup gost -F=socks5://admin:123456@127.0.0.1:40000 -L=http://127.0.0.1:8081 > /dev/null 2>&1 &
+# 按需启动 HTTP 代理（默认监听 127.0.0.1:40001 -> 上游 microwarp:1080）
+docker compose --profile http up -d
+
+# 或在 .env 中配置持久化启用（可与 autoheal 叠加）
+echo 'COMPOSE_PROFILES=http' >> .env
+# echo 'COMPOSE_PROFILES=http,autoheal' >> .env
+docker compose up -d
 ```
 
-*注：请务必使用 `socks5://`（而非 `socks5h://`）以由宿主机处理 DNS 解析，避免启动时的解析超时问题。*
+如需直接使用预构建镜像，可在 `docker-compose.yml` 中将 `socks-hub` 服务的 `image:` 指向 `ghcr.io/jonkimi/microwarp-http:latest`。
+
+验证 HTTP 代理出口与健康状态：
+
+```bash
+# 检查容器健康状态（内置 healthcheck 自动校验 HTTP -> WARP 的 warp=on|plus）
+docker inspect --format '{{.State.Health.Status}}' microwarp-http
+
+# 验证 IPv4 / IPv6 经 HTTP 代理走 WARP 出口
+curl -fsS -x http://127.0.0.1:40001 https://1.1.1.1/cdn-cgi/trace | grep -E '^(ip|warp)='
+```
+
+> 如需单机不经容器直接运行 `socks-hub` 二进制：
+> ```bash
+> ./socks-hub --listen-proxy-role http://127.0.0.1:40001 --remote-server socks5://127.0.0.1:40000
+> ```
 
 ---
 
@@ -208,3 +229,4 @@ nohup gost -F=socks5://admin:123456@127.0.0.1:40000 -L=http://127.0.0.1:8081 > /
 * [heiher/hev-socks5-server](https://github.com/heiher/hev-socks5-server) — 轻量级纯 C SOCKS5 服务端（TCP + UDP）
 * [ViRb3/wgcf](https://github.com/ViRb3/wgcf) — WireGuard 账号注册工具
 * [Diniboy1123/usque](https://github.com/Diniboy1123/usque) — 开源 Cloudflare WARP MASQUE 客户端
+* [tun2proxy/socks-hub](https://github.com/tun2proxy/socks-hub) — 轻量级 Rust HTTP ↔ SOCKS5 代理转换器

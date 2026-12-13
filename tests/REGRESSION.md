@@ -19,6 +19,7 @@
 | `T17`–`T18` | MASQUE (`usque`) 路径 | `socks`（TCP + 并发 UDP `bind`）、`l4-socks`（复用卷 + UDP 返回 code 7） | `tests/socks5_e2e.py` + CI |
 | `T19`–`T20` | 健康检查与自愈 | `healthcheck` 自动适配认证/端口 + `warp=on\|plus`、`EXIT_ON_NO_IP=1` | 容器测试 |
 | `T21`–`T22` | CI 与镜像发布 | `deploy-test.yml` 三路径全绿、`docker-publish.yml` 多架构与匿名拉取 | GitHub Actions |
+| `T23` | HTTP 代理 sidecar | `socks-hub` `--profile http` 按需启动、健康检查 `warp=on\|plus`、HTTP/HTTPS 代理校验 | 容器测试 |
 
 ---
 
@@ -49,8 +50,9 @@ ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f); puts "OK: #{f}" }' \
 docker compose config | grep -E '40000-40031|UDP_PUBLIC_ADDR'
 # 检查自定义端口段覆盖（两侧端口映射与环境变量须一致）
 UDP_PORT=40000-40063 docker compose config | grep -E '40000-40063'
-# 检查 autoheal 默认不启用、显式 profile 才启用
-docker compose config --services                # 仅输出 microwarp
+# 检查 http / autoheal 默认不启用、显式 profile 才启用
+docker compose config --services                     # 仅输出 microwarp
+docker compose --profile http config --services      # 输出 microwarp + socks-hub
 docker compose --profile autoheal config --services  # 输出 microwarp + autoheal
 ```
 - **预期**：YAML 全部解析成功；`UDP_PORT` 在 `ports` 与 `environment` 同步展开；`autoheal` 仅在指定 profile 时出现。
@@ -318,4 +320,22 @@ curl -fsSI -H "Authorization: Bearer $TOKEN" \
   -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
   https://ghcr.io/v2/jonkimi/microwarp/manifests/latest
 ```
-- **预期**：`linux/amd64` + `linux/arm64` 构建推送成功，无 Node.js 20 弃用警告，匿名请求返回 `HTTP/2 200`。
+- **预期**：`microwarp` 与 `microwarp-http` 的 `linux/amd64` + `linux/arm64` 构建推送成功，无 Node.js 20 弃用警告，匿名请求均返回 `HTTP/2 200`。
+
+---
+
+## 8. HTTP 代理 Sidecar（`socks-hub`）
+
+### `T23` `--profile http` 按需启动与健康检查
+```bash
+# 默认不启 socks-hub；使用 --profile http 或 COMPOSE_PROFILES=http 启动
+docker compose --profile http up -d --build
+
+# 检查健康状态变为 healthy（内置 /usr/local/bin/healthcheck.sh 校验 warp=on|plus）
+docker inspect --format '{{.State.Health.Status}}' microwarp-http
+
+# 通过 HTTP 代理校验 IPv4 与 IPv6 出口均走 WARP
+curl -fsS --max-time 8 -x http://127.0.0.1:40001 https://1.1.1.1/cdn-cgi/trace | grep -E '^(ip|warp)='
+curl -fsS --max-time 8 -x http://127.0.0.1:40001 https://api6.ipify.org
+```
+- **预期**：`microwarp-http` 仅监听 `127.0.0.1:40001`，健康状态为 `healthy`，IPv4 返回 `warp=on|plus`，IPv6 返回 WARP 出口地址。

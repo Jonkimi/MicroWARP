@@ -187,15 +187,36 @@ python3 tests/socks5_e2e.py 127.0.0.1 1082 --udp-mode rejected
 * **Disable dual-stack** anytime with `ENABLE_IPV6=0` on hosts where IPv6 breaks `wg-quick` (non-destructive: persistent `wg0.conf` is never mutated).
 * **Upgrading from an IPv4-only `wg0.conf` / `IPv6 unavailable`**: see [FQA_en.md](FQA_en.md) for backup and dual-stack regeneration steps.
 
-### 🚀 Convert to HTTP Proxy
+### 🚀 Convert to HTTP Proxy (`socks-hub` Container)
 
-The image stays SOCKS5-only to remain tiny. Use `gost` (or similar) if you also need HTTP proxy access:
+The main `microwarp` image stays SOCKS5-only to remain minimal. For HTTP/HTTPS proxy access, this repository includes an opt-in [tun2proxy/socks-hub](https://github.com/tun2proxy/socks-hub) sidecar container (disabled by default):
 
 ```bash
-nohup gost -F=socks5://admin:123456@127.0.0.1:40000 -L=http://127.0.0.1:8081 > /dev/null 2>&1 &
+# Start on demand (listens on 127.0.0.1:40001 -> upstream microwarp:1080)
+docker compose --profile http up -d
+
+# Or persist via .env (combinable with autoheal)
+echo 'COMPOSE_PROFILES=http' >> .env
+# echo 'COMPOSE_PROFILES=http,autoheal' >> .env
+docker compose up -d
 ```
 
-*Use `socks5://` (not `socks5h://`) so the host resolves DNS and avoids startup resolve timeouts.*
+Prebuilt multi-arch images are published at `ghcr.io/jonkimi/microwarp-http:latest`.
+
+Verify health and HTTP egress through WARP:
+
+```bash
+# Container healthcheck verifies HTTP CONNECT -> socks-hub -> microwarp -> warp=on|plus
+docker inspect --format '{{.State.Health.Status}}' microwarp-http
+
+# Test HTTP proxy egress
+curl -fsS -x http://127.0.0.1:40001 https://1.1.1.1/cdn-cgi/trace | grep -E '^(ip|warp)='
+```
+
+> Or run the `socks-hub` binary directly on the host:
+> ```bash
+> ./socks-hub --listen-proxy-role http://127.0.0.1:40001 --remote-server socks5://127.0.0.1:40000
+> ```
 
 ---
 
@@ -205,3 +226,4 @@ nohup gost -F=socks5://admin:123456@127.0.0.1:40000 -L=http://127.0.0.1:8081 > /
 * [heiher/hev-socks5-server](https://github.com/heiher/hev-socks5-server) — Lightweight C SOCKS5 server (TCP + UDP ASSOCIATE).
 * [ViRb3/wgcf](https://github.com/ViRb3/wgcf) — Unofficial CLI for Cloudflare WARP WireGuard registration.
 * [Diniboy1123/usque](https://github.com/Diniboy1123/usque) — Open-source Cloudflare WARP MASQUE / CONNECT-IP client.
+* [tun2proxy/socks-hub](https://github.com/tun2proxy/socks-hub) — Lightweight Rust HTTP-to-SOCKS5 proxy hub.

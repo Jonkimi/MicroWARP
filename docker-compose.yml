@@ -76,6 +76,48 @@ services:
       # Persists wg0.conf (WireGuard) and masque-config.json (MASQUE)
       - warp-data:/etc/wireguard
 
+  # 可选：HTTP 代理转换（基于 tun2proxy/socks-hub，将 MicroWARP SOCKS5 转为 HTTP/HTTPS 代理）。
+  # 默认不启动，启用方式：
+  #   docker compose --profile http up -d
+  # 或在 .env 中设置 COMPOSE_PROFILES=http（与 autoheal 叠加可用 COMPOSE_PROFILES=http,autoheal）
+  socks-hub:
+    profiles: ["http"]
+    #image: ghcr.io/jonkimi/microwarp-http:latest
+    build:
+      context: ./http-proxy
+    container_name: microwarp-http
+    restart: always
+    depends_on:
+      microwarp:
+        condition: service_healthy
+    ports:
+      # 默认仅绑定宿主机回环 127.0.0.1:40001；如需对外暴露请改回 "40001:40001" 并配置 HTTP_USER/HTTP_PASS
+      - "127.0.0.1:${HTTP_PORT:-40001}:${HTTP_BIND_PORT:-40001}"
+    environment:
+      - HTTP_BIND_ADDR=0.0.0.0
+      - HTTP_BIND_PORT=${HTTP_BIND_PORT:-40001}
+      # - HTTP_USER=
+      # - HTTP_PASS=
+      - REMOTE_SOCKS_ADDR=microwarp:${BIND_PORT:-1080}
+      # 若 microwarp 开启了 SOCKS_USER/SOCKS_PASS，在此同步传入：
+      - REMOTE_SOCKS_USER=${SOCKS_USER:-}
+      - REMOTE_SOCKS_PASS=${SOCKS_PASS:-}
+      - VERBOSITY=${SOCKS_HUB_VERBOSITY:-info}
+    healthcheck:
+      # 端到端校验 HTTP CONNECT -> socks-hub -> microwarp -> Cloudflare WARP (warp=on|plus)
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    labels:
+      - "autoheal=true"
+    logging:
+      driver: json-file
+      options:
+        max-size: "3m"
+        max-file: "3"
+
   # 可选：运行中自愈。默认不启动，启用方式：
   #   docker compose --profile autoheal up -d
   # 或 COMPOSE_PROFILES=autoheal（可写进 .env）

@@ -175,7 +175,7 @@ jobs:
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
             type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'workflow_dispatch' }}
 
-      - name: Build and push Docker image
+      - name: Build and push MicroWARP Docker image
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -183,5 +183,34 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=microwarp
+          cache-to: type=gha,scope=microwarp,mode=max
+
+      - name: Extract metadata (tags, labels) for HTTP proxy (socks-hub)
+        id: meta-http
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-http
+          labels: |
+            org.opencontainers.image.title=MicroWARP HTTP Proxy (socks-hub)
+            org.opencontainers.image.description=Lightweight HTTP-to-SOCKS5 sidecar for MicroWARP powered by tun2proxy/socks-hub
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'release' }}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=sha,prefix=sha-,format=short,enable=${{ github.event_name == 'workflow_dispatch' }}
+
+      - name: Build and push HTTP proxy (socks-hub) Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./http-proxy
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta-http.outputs.tags }}
+          labels: ${{ steps.meta-http.outputs.labels }}
+          cache-from: type=gha,scope=microwarp-http
+          cache-to: type=gha,scope=microwarp-http,mode=max

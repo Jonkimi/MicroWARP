@@ -104,6 +104,7 @@ docker compose up -d
 | `BIND_PORT` | `1080` | SOCKS5 listen port. |
 | `SOCKS_USER` / `SOCKS_PASS` | *(empty)* | Optional SOCKS5 authentication. Both must be set together; starting with neither set is refused. |
 | `ALLOW_NO_AUTH` | `0` | Fail-safe opt-in: `1` (or `true`/`yes`/`on`) allows starting without SOCKS credentials (public proxy). |
+| `EXIT_ON_NO_IP` | `0` | *(fork)* `1` = WireGuard path probes egress IPv4 synchronously at startup and exits non-zero if it fails (Docker `restart` then retries). Default: probe in background, warn only. |
 | `ENABLE_IPV6` | `1` | `1`/`true` = dual-stack WARP; `0` = IPv4-only. |
 | `MTU` | `1280` | WireGuard interface MTU. |
 | `KEEPALIVE` | `15` | `PersistentKeepalive` seconds (NAT/QoS keep-alive). |
@@ -159,6 +160,23 @@ Example MASQUE (anti-block / UDP QoS):
 
 > **Identity persistence:** both `wg0.conf` and `masque-config.json` live under `/etc/wireguard`. Always mount the volume — re-registering every restart will hit Cloudflare rate limits.
 
+
+### 🩺 Self-healing (fork)
+
+| Stage | Failure | Recovery |
+|---|---|---|
+| Startup | tunnel up but no egress IP | `EXIT_ON_NO_IP=1` → container exits → `restart: always` |
+| Runtime | tunnel drops, process stays alive | `healthcheck` marks `unhealthy` → **autoheal** restarts it |
+
+The compose file ships a `healthcheck` and the `autoheal=true` label (harmless, only shows `healthy`/`unhealthy` in `docker ps`). The `autoheal` service is **opt-in** via a Compose profile:
+
+```bash
+docker compose --profile autoheal up -d      # enable runtime self-healing
+# or put COMPOSE_PROFILES=autoheal in .env, then: docker compose up -d
+docker compose up -d                          # default: autoheal not started
+```
+
+> autoheal mounts `/var/run/docker.sock`, i.e. full Docker control on the host. Skip it if another autoheal already watches the `autoheal=true` label.
 
 ### 🌐 IPv6 notes
 
@@ -250,6 +268,7 @@ docker compose up -d
 | `BIND_PORT` | `1080` | SOCKS5 监听端口 |
 | `SOCKS_USER` / `SOCKS_PASS` | 空 | 可选认证；两者必须同时设置。均未设置时拒绝启动 |
 | `ALLOW_NO_AUTH` | `0` | 防呆开关：`1` 显式允许以无认证公开模式启动 |
+| `EXIT_ON_NO_IP` | `0` | *(fork)* `1` = WireGuard 路径启动时同步探测出口 IPv4，失败则非 0 退出（由 Docker `restart` 重试）。默认后台探测，仅告警 |
 | `ENABLE_IPV6` | `1` | `1` 双栈 / `0` 仅 IPv4 |
 | `MTU` | `1280` | WireGuard MTU |
 | `KEEPALIVE` | `15` | UDP 心跳秒数，对抗 NAT/QoS |
@@ -309,6 +328,23 @@ MASQUE 示例（抗封锁 / UDP 被 QoS）：
 
 > **务必挂载 volume**：`wg0.conf` 与 `masque-config.json` 都在 `/etc/wireguard`。每次重启重新注册会触发 Cloudflare 限流。
 
+
+### 🩺 自愈机制（fork）
+
+| 阶段 | 故障 | 恢复方式 |
+|---|---|---|
+| 启动时 | 隧道已建立但探测不到出口 IP | `EXIT_ON_NO_IP=1` → 容器退出 → `restart: always` 重启 |
+| 运行中 | 隧道中途断开，进程仍存活 | `healthcheck` 标记 `unhealthy` → **autoheal** 重启 |
+
+compose 内置 `healthcheck` 与 `autoheal=true` 标签（无副作用，仅让 `docker ps` 显示 healthy/unhealthy）。`autoheal` 服务通过 Compose profile **按需开启**：
+
+```bash
+docker compose --profile autoheal up -d      # 开启运行中自愈
+# 或在 .env 写入 COMPOSE_PROFILES=autoheal，然后 docker compose up -d
+docker compose up -d                          # 默认：不启动 autoheal
+```
+
+> autoheal 需挂载 `/var/run/docker.sock`，等同于授予宿主机 Docker 控制权。若机器上已有 autoheal 监听 `autoheal=true` 标签，无需重复启用。
 
 ### 🌐 IPv6 说明
 

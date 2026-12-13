@@ -31,6 +31,46 @@ format_host() {
     esac
 }
 
+# socks-hub requires a numeric IP:port for --remote-server (domain names fail
+# with "domain address ... cannot be converted to SocketAddr"). Resolve Docker
+# service hostnames like "microwarp:1080" via getent at startup.
+resolve_host_port() {
+    addr="$1"
+    case "$addr" in
+        \[*\]:*)
+            host="${addr#\[}"
+            host="${host%%\]:*}"
+            port="${addr##*\]:}"
+            printf '[%s]:%s' "$host" "$port"
+            return 0
+            ;;
+    esac
+    host="${addr%:*}"
+    port="${addr##*:}"
+    if [ "$host" = "$addr" ] || [ -z "$port" ]; then
+        echo "错误：REMOTE_SOCKS_ADDR 格式应为 host:port，当前为: $addr" >&2
+        return 1
+    fi
+    # Already an IPv4 literal?
+    if printf '%s' "$host" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+        printf '%s:%s' "$host" "$port"
+        return 0
+    fi
+    resolved=""
+    for _ in 1 2 3 4 5; do
+        resolved="$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR==1 {print $1; exit}')"
+        [ -n "$resolved" ] && break
+        resolved="$(getent hosts "$host" 2>/dev/null | awk 'NR==1 {print $1; exit}')"
+        [ -n "$resolved" ] && break
+        sleep 1
+    done
+    if [ -z "$resolved" ]; then
+        echo "错误：无法解析上游主机名 ${host}" >&2
+        return 1
+    fi
+    printf '%s:%s' "$(format_host "$resolved")" "$port"
+}
+
 if [ -n "${LISTEN_PROXY_ROLE:-}" ]; then
     LISTEN_URL="$LISTEN_PROXY_ROLE"
     LISTEN_SAFE="(custom LISTEN_PROXY_ROLE)"
@@ -59,13 +99,17 @@ else
         echo "错误：REMOTE_SOCKS_USER 与 REMOTE_SOCKS_PASS 必须同时设置或同时留空。" >&2
         exit 1
     fi
+    resolved_remote="$(resolve_host_port "$REMOTE_SOCKS_ADDR")"
+    if [ "$resolved_remote" != "$REMOTE_SOCKS_ADDR" ]; then
+        echo "🔎 解析上游地址: ${REMOTE_SOCKS_ADDR} -> ${resolved_remote}"
+    fi
     if [ -n "$REMOTE_SOCKS_USER" ]; then
         enc_ru="$(url_encode "$REMOTE_SOCKS_USER")"
         enc_rp="$(url_encode "$REMOTE_SOCKS_PASS")"
-        REMOTE_URL="socks5://${enc_ru}:${enc_rp}@${REMOTE_SOCKS_ADDR}"
-        REMOTE_SAFE="socks5://***:***@${REMOTE_SOCKS_ADDR}"
+        REMOTE_URL="socks5://${enc_ru}:${enc_rp}@${resolved_remote}"
+        REMOTE_SAFE="socks5://***:***@${resolved_remote}"
     else
-        REMOTE_URL="socks5://${REMOTE_SOCKS_ADDR}"
+        REMOTE_URL="socks5://${resolved_remote}"
         REMOTE_SAFE="$REMOTE_URL"
     fi
 fi

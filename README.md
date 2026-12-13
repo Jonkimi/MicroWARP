@@ -5,7 +5,7 @@
 
 > *请严格遵守您所在国家和地区的法律法规。任何因违法违规使用本项目而引发的法律纠纷或后果，均与本项目及作者无关。*
 
-**中文** | [English](README_en.md) | [常见问题与排错 (FQA)](FQA.md)
+**中文** | [English](README_en.md) | [常见问题与排错 (FQA)](FQA.md) | [回归测试清单](tests/REGRESSION.md)
 
 一个极简、高性能的 Cloudflare WARP SOCKS5（TCP + UDP）Docker 代理。
 致力于为服务器提供极低资源占用的 WARP 出口解耦方案，支持 **TCP CONNECT + UDP ASSOCIATE** 与 **IPv4 / IPv6 双栈**。
@@ -179,6 +179,8 @@ python3 tests/socks5_e2e.py <容器IP> 1080 --udp-concurrency 3 --udp-client-add
 # MASQUE l4-socks（校验 TCP 走 WARP 且 UDP 返回错误码 7）
 python3 tests/socks5_e2e.py 127.0.0.1 1082 --udp-mode rejected
 ```
+
+> 完整开发与回归测试用例（含认证防呆、IPv6 无损切换、MASQUE、自愈、CI 校验等 22 项用例）见 [tests/REGRESSION.md](tests/REGRESSION.md)。
 
 ### 🌐 IPv6 说明
 

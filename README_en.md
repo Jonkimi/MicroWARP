@@ -5,7 +5,7 @@
 
 > *Please strictly comply with the laws and regulations of your country and region. Any legal disputes or consequences arising from illegal use of this project have nothing to do with this project and its authors.*
 
-[中文](README.md) | **English** | [FAQ / Troubleshooting (FQA)](FQA_en.md)
+[中文](README.md) | **English** | [FAQ / Troubleshooting (FQA)](FQA_en.md) | [Regression Tests](tests/REGRESSION_en.md)
 
 A minimalist, high-performance Cloudflare WARP SOCKS5 (TCP + UDP) proxy in Docker.
 Designed as a lightweight drop-in replacement for official `warp-cli` proxy images (e.g., `caomingjun/warp`).
@@ -177,6 +177,8 @@ python3 tests/socks5_e2e.py <CONTAINER_IP> 1080 --udp-concurrency 3 --udp-client
 # MASQUE l4-socks (TCP via WARP, UDP ASSOCIATE rejected with reply code 7)
 python3 tests/socks5_e2e.py 127.0.0.1 1082 --udp-mode rejected
 ```
+
+> See [tests/REGRESSION_en.md](tests/REGRESSION_en.md) for the full 22-case regression test matrix (auth fail-safe, lossless IPv6 toggle, MASQUE, self-healing, and CI checks).
 
 ### 🌐 IPv6 Notes
 

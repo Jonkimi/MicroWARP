@@ -256,7 +256,11 @@ jobs:
             --cap-add SYS_MODULE \
             --sysctl net.ipv4.conf.all.src_valid_mark=1 \
             $EXTRA_SYSCTL \
-            -p 1080:1080 \
+            -p 127.0.0.1:1080:1080 \
+            -p 127.0.0.1:1080:1080/udp \
+            -e ALLOW_NO_AUTH=1 \
+            -e UDP_PORT=1080 \
+            -e UDP_PUBLIC_ADDR=127.0.0.1 \
             -e TUNNEL_PROTOCOL=wireguard \
             -e ENABLE_IPV6=1 \
             microwarp-test:local
@@ -274,6 +278,17 @@ jobs:
           set -eu
           . /tmp/microwarp-e2e-helpers.sh
           test_socks_ipv4 1080 "WireGuard" 5
+
+      - name: "🟢 WireGuard: TCP + UDP ASSOCIATE 出口校验"
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_wireguard }}
+        run: |
+          set -eu
+          DIRECT_IP="$(curl -fsS -m 5 https://1.1.1.1/cdn-cgi/trace | sed -n 's/^ip=//p' || true)"
+          if [ -n "$DIRECT_IP" ]; then
+            python3 tests/socks5_e2e.py 127.0.0.1 1080 --direct-ip "$DIRECT_IP"
+          else
+            python3 tests/socks5_e2e.py 127.0.0.1 1080
+          fi
 
       - name: "🟢 WireGuard: IPv6 出口（SOCKS + 容器内 wg0）"
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_wireguard }}
@@ -323,6 +338,7 @@ jobs:
             $EXTRA_SYSCTL \
             -p 1081:1080 \
             -v microwarp-masque-ci:/etc/wireguard \
+            -e ALLOW_NO_AUTH=1 \
             -e TUNNEL_PROTOCOL=masque \
             -e MASQUE_PROXY_MODE=socks \
             -e ENABLE_IPV6=1 \
@@ -382,6 +398,7 @@ jobs:
             $EXTRA_SYSCTL \
             -p 1082:1080 \
             -v microwarp-masque-ci:/etc/wireguard \
+            -e ALLOW_NO_AUTH=1 \
             -e TUNNEL_PROTOCOL=masque \
             -e MASQUE_PROXY_MODE=l4-socks \
             -e GOMEMLIMIT=256MiB \

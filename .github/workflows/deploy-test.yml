@@ -22,7 +22,7 @@ jobs:
 
     steps:
       - name: 📥 检出项目源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 🔨 从源码构建 Docker 镜像 (Local Build)
         run: |

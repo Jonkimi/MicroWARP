@@ -526,6 +526,10 @@ start_socks() {
     # Set BIND_ADDR=:: for IPv6 (and typically dual-stack) listen.
     cfg="/tmp/hev-socks5-server.yml"
     udp_port="${UDP_PORT:-$LISTEN_PORT}"
+    # Default to unspecified address (0.0.0.0 / ::) when UDP_PUBLIC_ADDR is unset
+    # so clients (Xray, Clash, sing-box, etc.) automatically reuse the proxy host IP.
+    # Explicitly setting UDP_PUBLIC_ADDR="" leaves it omitted (advertises container IP).
+    udp_pub_log=""
     umask 077
     {
         echo "main:"
@@ -535,11 +539,18 @@ start_socks() {
         echo "  listen-ipv6-only: false"
         echo "  udp-port: ${udp_port}"
         echo "  udp-listen-address: '${LISTEN_ADDR}'"
-        if [ -n "${UDP_PUBLIC_ADDR:-}" ]; then
+        if [ -z "${UDP_PUBLIC_ADDR+x}" ]; then
+            echo "  udp-public-address-v4: '0.0.0.0'"
+            echo "  udp-public-address-v6: '::'"
+            udp_pub_log="0.0.0.0/::"
+        elif [ -n "$UDP_PUBLIC_ADDR" ]; then
             case "$UDP_PUBLIC_ADDR" in
                 *:*) echo "  udp-public-address-v6: '$(yaml_sq "$UDP_PUBLIC_ADDR")'" ;;
                 *)   echo "  udp-public-address-v4: '$(yaml_sq "$UDP_PUBLIC_ADDR")'" ;;
             esac
+            udp_pub_log="$UDP_PUBLIC_ADDR"
+        else
+            udp_pub_log="container-ip"
         fi
         if [ -n "${SOCKS_USER:-}" ] && [ -n "${SOCKS_PASS:-}" ]; then
             echo "auth:"
@@ -556,11 +567,11 @@ start_socks() {
     else
         warn "无认证公开模式 (ALLOW_NO_AUTH=1)，请确保宿主机仅映射 127.0.0.1"
     fi
-    if [ -z "${UDP_PUBLIC_ADDR:-}" ]; then
-        warn "未设置 UDP_PUBLIC_ADDR：UDP ASSOCIATE 回复的将是容器内地址，远程客户端的 UDP 可能不通"
+    if [ "$udp_pub_log" = "container-ip" ]; then
+        warn "UDP_PUBLIC_ADDR 为空：UDP ASSOCIATE 将回复容器内地址（仅同机/同网络直连可用）"
     fi
 
-    log "🚀 hev-socks5-server 监听 TCP ${LISTEN_ADDR}:${LISTEN_PORT}  UDP ${LISTEN_ADDR}:${udp_port}"
+    log "🚀 hev-socks5-server 监听 TCP ${LISTEN_ADDR}:${LISTEN_PORT}  UDP ${LISTEN_ADDR}:${udp_port} (public: ${udp_pub_log})"
     exec hev-socks5-server "$cfg"
 }
 

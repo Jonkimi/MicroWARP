@@ -101,44 +101,61 @@ def tcp_egress(host, port, user, password):
     return fields.get("ip"), fields.get("warp")
 
 
-def udp_egress(host, port, user, password):
-    ctl = socket.create_connection((host, port), timeout=TIMEOUT)
-    handshake(ctl, user, password)
-    ctl.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
-    relay_host, relay_port = read_reply(ctl)
-    # A 0.0.0.0 relay address means "same host as the TCP connection".
-    if relay_host == "0.0.0.0":
-        relay_host = host
-
+def udp_egress_concurrent(host, port, user, password, concurrency=1):
+    """Hold `concurrency` simultaneous UDP ASSOCIATE control sockets open and query each."""
     qname = b"".join(
         bytes([len(p)]) + p.encode() for p in "myip.opendns.com".split(".")
     ) + b"\x00"
-    query = b"\xbe\xef\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" + qname + b"\x00\x01\x00\x01"
-    pkt = b"\x00\x00\x00\x01" + socket.inet_aton("208.67.222.222") + struct.pack(">H", 53) + query
 
-    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    u.settimeout(TIMEOUT)
-    reply = None
-    for _ in range(3):  # UDP: retry a couple of times
-        u.sendto(pkt, (relay_host, relay_port))
-        try:
-            reply, _ = u.recvfrom(4096)
-            break
-        except socket.timeout:
-            continue
-    ctl.close()
-    if reply is None:
-        raise RuntimeError("no UDP reply via relay %s:%d" % (relay_host, relay_port))
+    sessions = []
+    results = []
+    try:
+        for idx in range(concurrency):
+            ctl = socket.create_connection((host, port), timeout=TIMEOUT)
+            sessions.append(ctl)
+            handshake(ctl, user, password)
+            ctl.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
+            relay_host, relay_port = read_reply(ctl)
+            # An unspecified relay address means "same host as the TCP connection".
+            if relay_host in ("0.0.0.0", "::"):
+                relay_host = host
 
-    dns = reply[10:]  # strip SOCKS5 UDP header (RSV RSV FRAG ATYP IPv4 PORT)
-    if dns[:2] != b"\xbe\xef":
-        raise RuntimeError("DNS transaction id mismatch")
-    rcode = dns[3] & 0x0F
-    ancount = struct.unpack(">H", dns[6:8])[0]
-    if rcode != 0 or ancount < 1:
-        raise RuntimeError("DNS rcode=%d answers=%d" % (rcode, ancount))
-    # Last answer record: RDATA is the final 4 bytes of an A record.
-    return socket.inet_ntoa(dns[-4:])
+            tid = struct.pack(">H", 0xBEEF + idx)
+            query = tid + b"\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" + qname + b"\x00\x01\x00\x01"
+            pkt = b"\x00\x00\x00\x01" + socket.inet_aton("208.67.222.222") + struct.pack(">H", 53) + query
+
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            u.settimeout(TIMEOUT)
+            reply = None
+            try:
+                for _ in range(3):  # UDP: retry a couple of times
+                    u.sendto(pkt, (relay_host, relay_port))
+                    try:
+                        reply, _ = u.recvfrom(4096)
+                        break
+                    except socket.timeout:
+                        continue
+            finally:
+                u.close()
+            if reply is None:
+                raise RuntimeError("session %d: no UDP reply via relay %s:%d" % (idx, relay_host, relay_port))
+
+            dns = reply[10:]  # strip SOCKS5 UDP header (RSV RSV FRAG ATYP IPv4 PORT)
+            if dns[:2] != tid:
+                raise RuntimeError("session %d: DNS transaction id mismatch" % idx)
+            rcode = dns[3] & 0x0F
+            ancount = struct.unpack(">H", dns[6:8])[0]
+            if rcode != 0 or ancount < 1:
+                raise RuntimeError("session %d: DNS rcode=%d answers=%d" % (idx, rcode, ancount))
+            # Last answer record: RDATA is the final 4 bytes of an A record.
+            results.append((relay_port, socket.inet_ntoa(dns[-4:])))
+    finally:
+        for ctl in sessions:
+            try:
+                ctl.close()
+            except OSError:
+                pass
+    return results
 
 
 def main():
@@ -148,7 +165,15 @@ def main():
     ap.add_argument("--user")
     ap.add_argument("--password")
     ap.add_argument("--direct-ip", help="host's own public IP; egress must differ")
+    ap.add_argument(
+        "--udp-concurrency",
+        type=int,
+        default=1,
+        help="number of simultaneous UDP ASSOCIATE sessions to verify (default: 1)",
+    )
     a = ap.parse_args()
+    if a.udp_concurrency < 1:
+        ap.error("--udp-concurrency must be >= 1")
 
     failures = []
 
@@ -156,22 +181,29 @@ def main():
     print("TCP egress ip=%s warp=%s" % (tcp_ip, warp))
     if warp not in ("on", "plus"):
         failures.append("TCP: warp=%s (expected on|plus)" % warp)
-
-    udp_ip = udp_egress(a.host, a.port, a.user, a.password)
-    print("UDP egress ip=%s" % udp_ip)
-
-    if not same_pool(tcp_ip, udp_ip):
-        failures.append("UDP egress %s is outside TCP egress pool %s/16" % (udp_ip, tcp_ip))
     if a.direct_ip and tcp_ip == a.direct_ip:
         failures.append("TCP egress equals direct host IP (%s): not tunneled" % a.direct_ip)
-    if a.direct_ip and udp_ip == a.direct_ip:
-        failures.append("UDP egress equals direct host IP (%s): not tunneled" % a.direct_ip)
+
+    udp_results = udp_egress_concurrent(
+        a.host, a.port, a.user, a.password, concurrency=a.udp_concurrency
+    )
+    for idx, (relay_port, udp_ip) in enumerate(udp_results):
+        print("UDP[%d] relay_port=%d egress ip=%s" % (idx, relay_port, udp_ip))
+        if not same_pool(tcp_ip, udp_ip):
+            failures.append(
+                "UDP[%d] egress %s is outside TCP egress pool %s/16" % (idx, udp_ip, tcp_ip)
+            )
+        if a.direct_ip and udp_ip == a.direct_ip:
+            failures.append(
+                "UDP[%d] egress equals direct host IP (%s): not tunneled" % (idx, a.direct_ip)
+            )
 
     if failures:
         for f in failures:
             print("FAIL:", f)
         return 1
-    print("PASS: TCP (%s) and UDP (%s) both egress via WARP" % (tcp_ip, udp_ip))
+    udp_ips = ",".join(ip for _, ip in udp_results)
+    print("PASS: TCP (%s) and %d UDP session(s) (%s) all egress via WARP" % (tcp_ip, len(udp_results), udp_ips))
     return 0
 
 

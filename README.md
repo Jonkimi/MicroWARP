@@ -103,8 +103,8 @@ docker compose up -d
 | `BIND_ADDR` | `0.0.0.0` | SOCKS5 listen address. Use `::` for IPv6 / dual-stack listen. |
 | `BIND_PORT` | `1080` | SOCKS5 listen port. |
 | `SOCKS_USER` / `SOCKS_PASS` | *(empty)* | Optional SOCKS5 authentication. Both must be set together; starting with neither set is refused. |
-| `UDP_PORT` | same as `BIND_PORT` | UDP ASSOCIATE relay port inside the container (WireGuard path). **Publish the same port number on the host** (e.g. `40000:40000/udp`), since the reply advertises the container-side port. |
-| `UDP_PUBLIC_ADDR` | *(empty)* | Address clients should send UDP to (host IP reachable by the client). Required for remote UDP; otherwise the container-internal address is returned. |
+| `UDP_PORT` | same as `BIND_PORT` (`40000-40031` in compose) | UDP ASSOCIATE relay port or port range `a-b` inside the container (WireGuard path; `0` = random). Each port serves 1 concurrent `UDP ASSOCIATE` (`DST.PORT=0`) per client IP; **publish the same port(s) on the host** (e.g. `40000-40031:40000-40031/udp`). |
+| `UDP_PUBLIC_ADDR` | `0.0.0.0` / `::` | Address advertised in `UDP ASSOCIATE` replies. Defaults to `0.0.0.0` (IPv4) / `::` (IPv6) so mainstream clients (Xray, Clash, sing-box, etc.) reuse the proxy IP they connected to; set a specific host IP for clients that do not handle `0.0.0.0`, or `""` to advertise the container IP. |
 | `ALLOW_NO_AUTH` | `0` | Fail-safe opt-in: `1` (or `true`/`yes`/`on`) allows starting without SOCKS credentials (public proxy). |
 | `EXIT_ON_NO_IP` | `0` | *(fork)* `1` = WireGuard path probes egress IPv4 synchronously at startup and exits non-zero if it fails (Docker `restart` then retries). Default: probe in background, warn only. |
 | `ENABLE_IPV6` | `1` | `1`/`true` = dual-stack WARP; `0` = IPv4-only. |
@@ -269,8 +269,8 @@ docker compose up -d
 | `BIND_ADDR` | `0.0.0.0` | SOCKS5 监听地址；需要 IPv6 入站时设为 `::` |
 | `BIND_PORT` | `1080` | SOCKS5 监听端口 |
 | `SOCKS_USER` / `SOCKS_PASS` | 空 | 可选认证；两者必须同时设置。均未设置时拒绝启动 |
-| `UDP_PORT` | 同 `BIND_PORT` | UDP ASSOCIATE 中继端口（容器内，WireGuard 路径）。**宿主机必须发布相同端口号**（如 `40000:40000/udp`），因为回复里携带的是容器内端口 |
-| `UDP_PUBLIC_ADDR` | 空 | 客户端发送 UDP 的目标地址（客户端可达的宿主机 IP）。远程使用 UDP 必须设置，否则返回容器内地址 |
+| `UDP_PORT` | 同 `BIND_PORT`（compose 默认 `40000-40031`） | UDP ASSOCIATE 中继端口或端口段 `a-b`（容器内，WireGuard 路径；`0` 为随机）。单个端口对同一客户端 IP 仅支持 1 个并发 `UDP ASSOCIATE`（`DST.PORT=0`），**宿主机必须发布相同端口/端口段**（compose 中可通过 `.env` 的 `UDP_PORT` 统一覆盖） |
+| `UDP_PUBLIC_ADDR` | `0.0.0.0` / `::` | `UDP ASSOCIATE` 回复中通告的地址。默认 `0.0.0.0`（IPv4）/ `::`（IPv6），主流客户端（Xray、Clash、sing-box 等）会自动复用所连代理 IP；不兼容的客户端可改填宿主机 IP，设为空 `""` 则返回容器内网地址 |
 | `ALLOW_NO_AUTH` | `0` | 防呆开关：`1` 显式允许以无认证公开模式启动 |
 | `EXIT_ON_NO_IP` | `0` | *(fork)* `1` = WireGuard 路径启动时同步探测出口 IPv4，失败则非 0 退出（由 Docker `restart` 重试）。默认后台探测，仅告警 |
 | `ENABLE_IPV6` | `1` | `1` 双栈 / `0` 仅 IPv4 |

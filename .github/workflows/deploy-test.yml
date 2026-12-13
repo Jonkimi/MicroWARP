@@ -257,10 +257,9 @@ jobs:
             --sysctl net.ipv4.conf.all.src_valid_mark=1 \
             $EXTRA_SYSCTL \
             -p 127.0.0.1:1080:1080 \
-            -p 127.0.0.1:1080:1080/udp \
+            -p 127.0.0.1:1080-1083:1080-1083/udp \
             -e ALLOW_NO_AUTH=1 \
-            -e UDP_PORT=1080 \
-            -e UDP_PUBLIC_ADDR=127.0.0.1 \
+            -e UDP_PORT=1080-1083 \
             -e TUNNEL_PROTOCOL=wireguard \
             -e ENABLE_IPV6=1 \
             microwarp-test:local
@@ -285,9 +284,9 @@ jobs:
           set -eu
           DIRECT_IP="$(curl -fsS -m 5 https://1.1.1.1/cdn-cgi/trace | sed -n 's/^ip=//p' || true)"
           if [ -n "$DIRECT_IP" ]; then
-            python3 tests/socks5_e2e.py 127.0.0.1 1080 --direct-ip "$DIRECT_IP"
+            python3 tests/socks5_e2e.py 127.0.0.1 1080 --udp-concurrency 4 --direct-ip "$DIRECT_IP"
           else
-            python3 tests/socks5_e2e.py 127.0.0.1 1080
+            python3 tests/socks5_e2e.py 127.0.0.1 1080 --udp-concurrency 4
           fi
 
       - name: "🟢 WireGuard: IPv6 出口（SOCKS + 容器内 wg0）"

@@ -7,7 +7,9 @@ services:
     ports:
       # fork: 对外暴露 40000（无密码），需配合下方 ALLOW_NO_AUTH=1；
       # 公网部署请改回 127.0.0.1:1080:1080 或设置 SOCKS_USER/SOCKS_PASS
-      - "40000:1080"
+      - "40000:1080"        # TCP
+      # UDP ASSOCIATE 中继：容器内端口必须等于宿主机端口（hev 回复的是容器内监听端口）
+      - "40000:40000/udp"
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
@@ -37,6 +39,8 @@ services:
     #   - SOCKS_USER=admin            # optional auth username
     #   - SOCKS_PASS=123456           # optional auth password
     #   - EXIT_ON_NO_IP=0             # fork: 1 = WireGuard 启动后探测不到出口 IP 则退出（触发 restart）
+    #   - UDP_PORT=1080               # UDP 中继端口（容器内），默认同 BIND_PORT；须与 UDP 端口映射两侧一致
+    #   - UDP_PUBLIC_ADDR=            # 客户端可达的宿主机 IP；SOCKS5 UDP 必需（否则回复的是容器内地址）
     #   - ALLOW_NO_AUTH=              # 1 = allow starting with no SOCKS auth (public proxy; default 0 refuses)
     #   - ENABLE_IPV6=1               # 1/true = dual-stack WARP (default); 0 = IPv4 only
     #   - MTU=1280                    # WireGuard MTU
@@ -47,6 +51,8 @@ services:
     #   - TAILSCALE_CIDR_V6=fd7a:115c:a1e0::/48  # IPv6 mesh return path CIDR
     #   - MICROWARP_TEST_MODE=0       # 1 = skip init (CI)
     environment:
+      - UDP_PORT=40000   # 必须与上面 UDP 映射的容器端口一致
+      # - UDP_PUBLIC_ADDR=<宿主机 IP>  # 远程客户端使用 UDP 时必须设置
       - ALLOW_NO_AUTH=1  # fork: 上游默认拒绝无认证启动
       - EXIT_ON_NO_IP=1  # fork: 探测不到出口 IP 则退出，由 restart: always 拉起
     healthcheck:

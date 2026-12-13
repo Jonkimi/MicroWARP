@@ -1,14 +1,15 @@
 # ==========================================
-# Stage 1: Build microsocks (pure C SOCKS5)
+# Stage 1: Build hev-socks5-server (C SOCKS5: CONNECT + UDP ASSOCIATE)
 # ==========================================
-FROM alpine:3.21 AS microsocks-builder
+FROM alpine:3.21 AS socks-builder
 
-RUN apk add --no-cache build-base git
+RUN apk add --no-cache build-base git linux-headers
 
-ARG MICROSOCKS_REF=master
-RUN git clone --depth 1 --branch "${MICROSOCKS_REF}" \
-        https://github.com/rofl0r/microsocks.git /src \
-    && make -C /src
+ARG HEV_SOCKS5_REF=2.14.0
+RUN git clone --depth 1 --branch "${HEV_SOCKS5_REF}" --recursive --shallow-submodules \
+        https://github.com/heiher/hev-socks5-server.git /src \
+    && make -C /src ENABLE_STATIC=1 -j"$(nproc)" \
+    && strip /src/bin/hev-socks5-server
 
 # ==========================================
 # Stage 2: Fetch usque (MASQUE / CONNECT-IP client)
@@ -59,7 +60,7 @@ RUN apk add --no-cache \
     && update-ca-certificates \
     && rm -rf /var/cache/apk/*
 
-COPY --from=microsocks-builder /src/microsocks /usr/local/bin/microsocks
+COPY --from=socks-builder /src/bin/hev-socks5-server /usr/local/bin/hev-socks5-server
 COPY --from=usque-downloader /usr/local/bin/usque /usr/local/bin/usque
 
 WORKDIR /app
@@ -67,7 +68,7 @@ COPY entrypoint.sh .
 RUN chmod +x entrypoint.sh \
     && mkdir -p /etc/wireguard /etc/usque
 
-EXPOSE 1080/tcp
+EXPOSE 1080/tcp 1080/udp
 # WireGuard profile lives under /etc/wireguard (legacy).
 # MASQUE (usque) config defaults to /etc/wireguard/masque-config.json so a
 # single named volume can persist both protocol identities.

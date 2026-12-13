@@ -47,7 +47,7 @@ body:
         Which path are you running? (see README: `TUNNEL_PROTOCOL`)
         当前运行的是哪条路径？（见 README：`TUNNEL_PROTOCOL`）
       options:
-        - "wireguard (default, kernel wg0 + microsocks)"
+        - "wireguard (default, kernel wg0 + hev-socks5-server)"
         - "masque / usque (l4-socks)"
         - "masque / usque (full socks / gVisor)"
         - "masque + MASQUE_HTTP2=1 (TCP fallback)"

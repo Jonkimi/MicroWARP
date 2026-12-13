@@ -27,10 +27,10 @@ jobs:
       - name: 🔨 从源码构建 Docker 镜像 (Local Build)
         run: |
           set -eux
-          echo "开始构建 microwarp-test 镜像（含 microsocks + usque）..."
+          echo "开始构建 microwarp-test 镜像（含 hev-socks5-server + usque）..."
           docker build -t microwarp-test:local .
           docker run --rm microwarp-test:local sh -c \
-            'command -v microsocks && command -v usque && (usque version || usque --help | head -n 5)'
+            'command -v hev-socks5-server && command -v usque && (usque version || usque --help | head -n 5)'
 
       - name: 🧰 写入测试辅助脚本
         run: |
@@ -111,7 +111,7 @@ jobs:
 
           # Usage: wait_socks NAME HOST_PORT CONTAINER_PORT PROC_REGEX [TIMEOUT_SEC]
           # PROC_REGEX examples:
-          #   microsocks
+          #   hev-socks5-server
           #   'usque.*(l4-socks|[[:space:]]socks[[:space:]])'
           wait_socks() {
             name="$1"
@@ -266,7 +266,7 @@ jobs:
         run: |
           set -eu
           . /tmp/microwarp-e2e-helpers.sh
-          wait_socks test-wg 1080 1080 'microsocks' 180
+          wait_socks test-wg 1080 1080 'hev-socks5-server' 180
 
       - name: "🟢 WireGuard: IPv4 SOCKS 连通性"
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_wireguard }}
@@ -408,7 +408,7 @@ jobs:
         run: |
           echo "========================================="
           echo " MicroWARP E2E"
-          echo "  WireGuard: microsocks + wg0"
+          echo "  WireGuard: hev-socks5-server + wg0"
           echo "  MASQUE:    usque socks / l4-socks"
           echo "  就绪条件: 容器内 LISTEN + 正确子命令进程 + SOCKS5 握手"
           echo "  （不再把 usque register 或宿主端口映射误判为就绪）"

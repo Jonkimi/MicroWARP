@@ -20,7 +20,7 @@ Here is a real-world performance test on a 1C1G (1 vCPU, 1GB RAM) VPS, comparing
 | **Image Size**<br>(Docker 镜像体积) | 201 MB | **~15–20 MB** *(含可选 usque)* | 📉 **~-90%** |
 | **RAM Usage**<br>(日常内存占用) | ~150 MB | **~800 KiB** WG 默认<br>*(MASQUE 为用户态，更高)* | 📉 **-99.4%** *(WG)* |
 | **CPU Overhead**<br>(高并发 CPU 损耗) | High (Userspace App) | **~0.25%** (Kernel Space) | ⚡ **Near Zero** |
-| **Core Engine**<br>(底层核心引擎) | Cloudflare `warp-cli` (Rust) | Linux `wg0` + Pure C `microsocks` *(default)*<br>Optional **MASQUE** via `usque` | 🛠️ **Minimalist + Compatible** |
+| **Core Engine**<br>(底层核心引擎) | Cloudflare `warp-cli` (Rust) | Linux `wg0` + `hev-socks5-server` (C, TCP + UDP) *(default)*<br>Optional **MASQUE** via `usque` | 🛠️ **Minimalist + Compatible** |
 | **IP Stack**<br>(协议栈) | Mostly IPv4-focused | **Dual-stack IPv4 + IPv6** | 🌐 **Native** |
 | **Tunnel protocol**<br>(隧道协议) | WireGuard / MASQUE (daemon) | **WireGuard kernel (default)** or **MASQUE userspace** | 🔀 **Selectable** |
 
@@ -48,7 +48,7 @@ Many popular WARP Docker images rely on the official Cloudflare `warp-cli` daemo
 **MicroWARP** is built differently:
 1. **Kernel-Level WireGuard (default)**: Instead of the userspace client, it leverages the native Linux `wg0` interface for near-zero CPU overhead.
 2. **Optional MASQUE**: Set `TUNNEL_PROTOCOL=masque` to use [usque](https://github.com/Diniboy1123/usque) (CONNECT-IP over HTTP/3). Better when WireGuard UDP is QoS'd/blocked; traffic looks like HTTPS on **UDP/TCP 443**.
-3. **MicroSOCKS Engine**: WireGuard path uses pure C `microsocks`; MASQUE path uses `usque` `l4-socks` / `socks`.
+3. **SOCKS Engine**: WireGuard path uses [hev-socks5-server](https://github.com/heiher/hev-socks5-server) (CONNECT + UDP ASSOCIATE); MASQUE path uses `usque` `l4-socks` / `socks`.
 4. **Minimal Memory Footprint (WireGuard)**: Runs smoothly on **< 5MB RAM** (often ~800KB). MASQUE is userspace QUIC and needs far more RAM (see below).
 5. **Native Dual-Stack**: Full **IPv4 + IPv6** WARP routing on the WireGuard path (`AllowedIPs = 0.0.0.0/0, ::/0`), with IPv6 policy routing for inbound reply paths.
 6. **Seamless Tailscale Integration**: On the WireGuard path, restores asymmetric routing for IPv4 (`100.64.0.0/10`) and IPv6 (`fd7a:115c:a1e0::/48`).
@@ -103,6 +103,8 @@ docker compose up -d
 | `BIND_ADDR` | `0.0.0.0` | SOCKS5 listen address. Use `::` for IPv6 / dual-stack listen. |
 | `BIND_PORT` | `1080` | SOCKS5 listen port. |
 | `SOCKS_USER` / `SOCKS_PASS` | *(empty)* | Optional SOCKS5 authentication. Both must be set together; starting with neither set is refused. |
+| `UDP_PORT` | same as `BIND_PORT` | UDP ASSOCIATE relay port inside the container (WireGuard path). **Publish the same port number on the host** (e.g. `40000:40000/udp`), since the reply advertises the container-side port. |
+| `UDP_PUBLIC_ADDR` | *(empty)* | Address clients should send UDP to (host IP reachable by the client). Required for remote UDP; otherwise the container-internal address is returned. |
 | `ALLOW_NO_AUTH` | `0` | Fail-safe opt-in: `1` (or `true`/`yes`/`on`) allows starting without SOCKS credentials (public proxy). |
 | `EXIT_ON_NO_IP` | `0` | *(fork)* `1` = WireGuard path probes egress IPv4 synchronously at startup and exits non-zero if it fails (Docker `restart` then retries). Default: probe in background, warn only. |
 | `ENABLE_IPV6` | `1` | `1`/`true` = dual-stack WARP; `0` = IPv4-only. |
@@ -151,7 +153,7 @@ Example MASQUE (anti-block / UDP QoS):
 
 | | **WireGuard (default)** | **MASQUE** |
 | :--- | :--- | :--- |
-| Engine | Linux kernel `wg0` + `microsocks` | [usque](https://github.com/Diniboy1123/usque) userspace |
+| Engine | Linux kernel `wg0` + `hev-socks5-server` | [usque](https://github.com/Diniboy1123/usque) userspace |
 | Wire image | UDP 2408 / 4500 (non-standard-ish) | HTTP/3 QUIC **UDP 443** (optional HTTP/2 **TCP 443**) |
 | RAM | **~800 KB** | Tens–hundreds of MB (set `GOMEMLIMIT`) |
 | Best for | 1C1G VPS, max efficiency | WG blocked/QoSed, captive portals, "looks like HTTPS" |
@@ -210,7 +212,7 @@ nohup gost -F=socks5://admin:123456@127.0.0.1:1080 -L=http://127.0.0.1:8081 > /d
 **MicroWARP** 采用了不同的底层架构：
 1. **内核级 WireGuard（默认）**：采用 Linux 原生内核态的 `wg0` 接口接管流量，CPU 损耗近乎为零。
 2. **可选 MASQUE**：`TUNNEL_PROTOCOL=masque` 时使用 [usque](https://github.com/Diniboy1123/usque)（CONNECT-IP / HTTP/3）。适合 WireGuard UDP 被 QoS/封锁的环境，流量外观接近 **443 HTTPS**。
-3. **MicroSOCKS 引擎**：WireGuard 路径使用纯 C `microsocks`；MASQUE 路径使用 usque 的 `l4-socks` / `socks`。
+3. **SOCKS 引擎**：WireGuard 路径使用 [hev-socks5-server](https://github.com/heiher/hev-socks5-server)（CONNECT + UDP ASSOCIATE）；MASQUE 路径使用 usque 的 `l4-socks` / `socks`。
 4. **极低内存占用（WireGuard）**：高并发下仍 **< 5MB**（常驻约 800KB）。MASQUE 为用户态 QUIC，内存显著更高（见下表）。
 5. **原生双栈**：WireGuard 路径完整保留 IPv6，`AllowedIPs` 含 `0.0.0.0/0` 与 `::/0`，并补齐 IPv6 策略路由。
 6. **原生兼容 Tailscale**：WireGuard 路径智能保留 IPv4 / IPv6 回程路由，解决非对称路由黑洞。
@@ -267,6 +269,8 @@ docker compose up -d
 | `BIND_ADDR` | `0.0.0.0` | SOCKS5 监听地址；需要 IPv6 入站时设为 `::` |
 | `BIND_PORT` | `1080` | SOCKS5 监听端口 |
 | `SOCKS_USER` / `SOCKS_PASS` | 空 | 可选认证；两者必须同时设置。均未设置时拒绝启动 |
+| `UDP_PORT` | 同 `BIND_PORT` | UDP ASSOCIATE 中继端口（容器内，WireGuard 路径）。**宿主机必须发布相同端口号**（如 `40000:40000/udp`），因为回复里携带的是容器内端口 |
+| `UDP_PUBLIC_ADDR` | 空 | 客户端发送 UDP 的目标地址（客户端可达的宿主机 IP）。远程使用 UDP 必须设置，否则返回容器内地址 |
 | `ALLOW_NO_AUTH` | `0` | 防呆开关：`1` 显式允许以无认证公开模式启动 |
 | `EXIT_ON_NO_IP` | `0` | *(fork)* `1` = WireGuard 路径启动时同步探测出口 IPv4，失败则非 0 退出（由 Docker `restart` 重试）。默认后台探测，仅告警 |
 | `ENABLE_IPV6` | `1` | `1` 双栈 / `0` 仅 IPv4 |
@@ -319,7 +323,7 @@ MASQUE 示例（抗封锁 / UDP 被 QoS）：
 
 | | **WireGuard（默认）** | **MASQUE** |
 | :--- | :--- | :--- |
-| 引擎 | 内核 `wg0` + `microsocks` | [usque](https://github.com/Diniboy1123/usque) 用户态 |
+| 引擎 | 内核 `wg0` + `hev-socks5-server` | [usque](https://github.com/Diniboy1123/usque) 用户态 |
 | 流量特征 | UDP 2408 / 4500 | HTTP/3 **UDP 443**（可选 HTTP/2 **TCP 443**） |
 | 内存 | **约 800 KB** | 数十～上百 MB（请设 `GOMEMLIMIT`） |
 | 适用 | 1C1G、极致省资源 | WG 被封/QoS、需要更像 HTTPS |
@@ -378,7 +382,7 @@ nohup gost -F=socks5://admin:123456@127.0.0.1:1080 -L=http://127.0.0.1:8081 > /d
 ### 🙏 致谢
 
 * [ViRb3/wgcf](https://github.com/ViRb3/wgcf) — WireGuard 账号注册
-* [rofl0r/microsocks](https://github.com/rofl0r/microsocks) — 极简 SOCKS5
+* [heiher/hev-socks5-server](https://github.com/heiher/hev-socks5-server) — 轻量 SOCKS5（TCP + UDP）
 * [Diniboy1123/usque](https://github.com/Diniboy1123/usque) — 开源 WARP MASQUE / CONNECT-IP 客户端
 
 

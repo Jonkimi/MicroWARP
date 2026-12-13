@@ -88,7 +88,7 @@ jobs:
             '## MicroWARP' \
             '' \
             '极简、高性能的 Cloudflare WARP SOCKS5 Docker 代理。' \
-            '默认 **内核 WireGuard + pure C microsocks**（~800KB）；可选 **MASQUE (usque)** 抗封锁。' \
+            '默认 **内核 WireGuard + hev-socks5-server（TCP + UDP）**；可选 **MASQUE (usque)** 抗封锁。' \
             '支持 **IPv4 / IPv6 双栈**。' \
             '' \
             '```bash' \

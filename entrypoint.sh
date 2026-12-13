@@ -513,22 +513,55 @@ show_egress_ip() {
 }
 
 # ==========================================
-# 4. Launch microsocks (WireGuard path)
+# 4. Launch hev-socks5-server (WireGuard path)
+#    CONNECT (TCP) + standard UDP ASSOCIATE
 # ==========================================
+# Escape a value for a YAML single-quoted scalar.
+yaml_sq() {
+    printf '%s' "$1" | sed "s/'/''/g"
+}
+
 start_socks() {
     # Default 0.0.0.0 keeps legacy IPv4-only listen.
     # Set BIND_ADDR=:: for IPv6 (and typically dual-stack) listen.
-    set -- microsocks -i "$LISTEN_ADDR" -p "$LISTEN_PORT"
+    cfg="/tmp/hev-socks5-server.yml"
+    udp_port="${UDP_PORT:-$LISTEN_PORT}"
+    umask 077
+    {
+        echo "main:"
+        echo "  workers: ${SOCKS_WORKERS:-2}"
+        echo "  port: ${LISTEN_PORT}"
+        echo "  listen-address: '${LISTEN_ADDR}'"
+        echo "  listen-ipv6-only: false"
+        echo "  udp-port: ${udp_port}"
+        echo "  udp-listen-address: '${LISTEN_ADDR}'"
+        if [ -n "${UDP_PUBLIC_ADDR:-}" ]; then
+            case "$UDP_PUBLIC_ADDR" in
+                *:*) echo "  udp-public-address-v6: '$(yaml_sq "$UDP_PUBLIC_ADDR")'" ;;
+                *)   echo "  udp-public-address-v4: '$(yaml_sq "$UDP_PUBLIC_ADDR")'" ;;
+            esac
+        fi
+        if [ -n "${SOCKS_USER:-}" ] && [ -n "${SOCKS_PASS:-}" ]; then
+            echo "auth:"
+            echo "  username: '$(yaml_sq "$SOCKS_USER")'"
+            echo "  password: '$(yaml_sq "$SOCKS_PASS")'"
+        fi
+        echo "misc:"
+        echo "  log-file: stderr"
+        echo "  log-level: ${SOCKS_LOG_LEVEL:-warn}"
+    } > "$cfg"
 
     if [ -n "${SOCKS_USER:-}" ] && [ -n "${SOCKS_PASS:-}" ]; then
         log "🔒 身份认证已开启 (User: ${SOCKS_USER})"
-        set -- "$@" -u "$SOCKS_USER" -P "$SOCKS_PASS"
     else
         warn "无认证公开模式 (ALLOW_NO_AUTH=1)，请确保宿主机仅映射 127.0.0.1"
     fi
+    if [ -z "${UDP_PUBLIC_ADDR:-}" ]; then
+        warn "未设置 UDP_PUBLIC_ADDR：UDP ASSOCIATE 回复的将是容器内地址，远程客户端的 UDP 可能不通"
+    fi
 
-    log "🚀 MicroSOCKS 监听 ${LISTEN_ADDR}:${LISTEN_PORT}"
-    exec "$@"
+    log "🚀 hev-socks5-server 监听 TCP ${LISTEN_ADDR}:${LISTEN_PORT}  UDP ${LISTEN_ADDR}:${udp_port}"
+    exec hev-socks5-server "$cfg"
 }
 
 # ==========================================

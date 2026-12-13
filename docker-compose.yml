@@ -50,10 +50,10 @@ services:
       - ALLOW_NO_AUTH=1  # fork: 上游默认拒绝无认证启动
       - EXIT_ON_NO_IP=1  # fork: 探测不到出口 IP 则退出，由 restart: always 拉起
     healthcheck:
-      # --socks5-hostname: 由代理端解析域名；1.1.1.1 为数字 IP，不依赖 DNS，且直接验证 WARP 出口
+      # --socks5-hostname: 由代理端解析域名；1.1.1.1 为数字 IP，不依赖 DNS，并校验返回 warp=on|plus（隧道掉线时流量会回落到直连，仅看连通性会漏报）
       # 自动适配：容器内SOCKS_USER 与 SOCKS_PASS 同时设置时带认证，否则不带；端口跟随 BIND_PORT
       # ($$ 是 compose 转义，变量由容器内 shell 展开)
-      test: ["CMD-SHELL", "curl -fsS --connect-timeout 5 --socks5-hostname 127.0.0.1:$${BIND_PORT:-1080} $${SOCKS_USER:+$${SOCKS_PASS:+-U \"$$SOCKS_USER:$$SOCKS_PASS\"}} https://1.1.1.1/cdn-cgi/trace >/dev/null"]
+      test: ["CMD-SHELL", "curl -fsS --connect-timeout 5 --socks5-hostname 127.0.0.1:$${BIND_PORT:-1080} $${SOCKS_USER:+$${SOCKS_PASS:+-U \"$$SOCKS_USER:$$SOCKS_PASS\"}} https://1.1.1.1/cdn-cgi/trace | grep -Eq \"^warp=(on|plus)\""]
       interval: 1m
       timeout: 10s
       retries: 3

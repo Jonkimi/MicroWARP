@@ -66,5 +66,19 @@ services:
       # Persists wg0.conf (WireGuard) and masque-config.json (MASQUE)
       - warp-data:/etc/wireguard
 
+  # 可选：运行中自愈。默认不启动，启用方式：
+  #   docker compose --profile autoheal up -d
+  # 或 COMPOSE_PROFILES=autoheal（可写进 .env）
+  # 注意：需挂载 docker.sock，等同于授予宿主机 Docker 控制权
+  autoheal:
+    profiles: ["autoheal"]
+    image: willfarrell/autoheal:latest
+    container_name: autoheal
+    restart: always
+    environment:
+      - AUTOHEAL_CONTAINER_LABEL=autoheal
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
 volumes:
   warp-data:

@@ -36,6 +36,7 @@ services:
     #   - BIND_PORT=1080              # SOCKS5 listen port
     #   - SOCKS_USER=admin            # optional auth username
     #   - SOCKS_PASS=123456           # optional auth password
+    #   - EXIT_ON_NO_IP=0             # fork: 1 = WireGuard 启动后探测不到出口 IP 则退出（触发 restart）
     #   - ALLOW_NO_AUTH=              # 1 = allow starting with no SOCKS auth (public proxy; default 0 refuses)
     #   - ENABLE_IPV6=1               # 1/true = dual-stack WARP (default); 0 = IPv4 only
     #   - MTU=1280                    # WireGuard MTU
@@ -47,6 +48,7 @@ services:
     #   - MICROWARP_TEST_MODE=0       # 1 = skip init (CI)
     environment:
       - ALLOW_NO_AUTH=1  # fork: 上游默认拒绝无认证启动
+      - EXIT_ON_NO_IP=1  # fork: 探测不到出口 IP 则退出，由 restart: always 拉起
     healthcheck:
       test: ["CMD", "curl", "-f", "--socks5", "127.0.0.1:1080", "https://www.google.com", "--connect-timeout", "5"]
       interval: 1m

@@ -459,6 +459,7 @@ install_policy_routes() {
 show_egress_ip() {
     log "当前出口探测："
 
+    egress_rc=0
     v4_ok=0
     # 1.1.1.1 is numeric — no DNS required
     if out="$(run_with_timeout "$((TRACE_TIMEOUT + 1))" \
@@ -483,12 +484,13 @@ show_egress_ip() {
     fi
     if [ "$v4_ok" -eq 0 ]; then
         warn "IPv4 出口探测超时（握手延迟或节点被阻断）"
+        egress_rc=1
     fi
 
     if is_truthy "$ENABLE_IPV6"; then
         if ! iface_has_global_ipv6 "$WG_IFACE"; then
             warn "IPv6：${WG_IFACE} 无全局地址，跳过探测"
-            return 0
+            return "$egress_rc"
         fi
         v6_ok=0
         # Prefer numeric IPv6 trace endpoint when possible
@@ -506,6 +508,8 @@ show_egress_ip() {
             warn "IPv6 出口探测失败（隧道未就绪或目标不可达，SOCKS 仍可使用）"
         fi
     fi
+    # Non-zero only when IPv4 egress is unreachable (IPv6 is best-effort)
+    return "$egress_rc"
 }
 
 # ==========================================
@@ -700,8 +704,16 @@ run_wireguard_path() {
     bring_up_wg
     install_policy_routes
 
-    # CRITICAL: bring up SOCKS before any optional network probes.
-    show_egress_ip &
+    if is_truthy "${EXIT_ON_NO_IP:-0}"; then
+        # Fail-fast: no IPv4 egress -> exit non-zero so Docker restarts us.
+        # Probe is synchronous here (adds up to a few seconds before SOCKS).
+        if ! show_egress_ip; then
+            die "EXIT_ON_NO_IP=1：无法获取出口 IP，退出以触发容器重启"
+        fi
+    else
+        # CRITICAL: bring up SOCKS before any optional network probes.
+        show_egress_ip &
+    fi
     start_socks
 }
 

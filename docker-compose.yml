@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   microwarp:
     #image: ghcr.io/ccbkkb/microwarp:latest
@@ -7,7 +5,9 @@ services:
     container_name: microwarp
     restart: always
     ports:
-      - "40000:1080" # 标准的无密码 SOCKS5 端口
+      # fork: 对外暴露 40000（无密码），需配合下方 ALLOW_NO_AUTH=1；
+      # 公网部署请改回 127.0.0.1:1080:1080 或设置 SOCKS_USER/SOCKS_PASS
+      - "40000:1080"
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
@@ -15,27 +15,54 @@ services:
       - 1.1.1.1
       - 8.8.8.8
     sysctls:
+      # Required for WireGuard mark-based routing
       - net.ipv4.conf.all.src_valid_mark=1
-    volumes:
-      - warp-data:/etc/wireguard # 持久化保存账号凭证，防止重启触发风控
+      # Dual-stack: allow IPv6 inside the container network namespace
+      - net.ipv6.conf.all.disable_ipv6=0
+      - net.ipv6.conf.default.disable_ipv6=0
+      - net.ipv6.conf.all.forwarding=1
+    # environment:
+    #   # --- protocol ---
+    #   - TUNNEL_PROTOCOL=wireguard   # wireguard (default, kernel) | masque (usque)
+    #   - MASQUE_PROXY_MODE=l4-socks  # l4-socks (TCP-only, lighter) | socks (gVisor L3)
+    #   - MASQUE_HTTP2=0              # 1 = TCP/HTTP2 fallback (needs MASQUE_PROXY_MODE=socks)
+    #   - MASQUE_SNI=                 # optional SNI override (full socks only)
+    #   - GOMEMLIMIT=512MiB           # soft cap Go RSS on MASQUE path
+    #   - WARP_JWT=                   # Zero Trust team token (MASQUE register)
+    #   - WARP_LICENSE=               # optional WARP+ key
+    #   - USQUE_DEVICE_NAME=MicroWARP
+    #   # --- common ---
+    #   - BIND_ADDR=0.0.0.0           # SOCKS5 listen address (use :: for dual-stack listen)
+    #   - BIND_PORT=1080              # SOCKS5 listen port
+    #   - SOCKS_USER=admin            # optional auth username
+    #   - SOCKS_PASS=123456           # optional auth password
+    #   - ALLOW_NO_AUTH=              # 1 = allow starting with no SOCKS auth (public proxy; default 0 refuses)
+    #   - ENABLE_IPV6=1               # 1/true = dual-stack WARP (default); 0 = IPv4 only
+    #   - MTU=1280                    # WireGuard MTU
+    #   - KEEPALIVE=15                # PersistentKeepalive seconds
+    #   - ENDPOINT_IP=162.159.192.1:4500 # custom WARP endpoint (WireGuard only)
+    #   - GH_PROXY=https://github.ednovas.xyz  # GitHub proxy prefix for wgcf download
+    #   - TAILSCALE_CIDR=100.64.0.0/10   # IPv4 mesh return path CIDR
+    #   - TAILSCALE_CIDR_V6=fd7a:115c:a1e0::/48  # IPv6 mesh return path CIDR
+    #   - MICROWARP_TEST_MODE=0       # 1 = skip init (CI)
+    environment:
+      - ALLOW_NO_AUTH=1  # fork: 上游默认拒绝无认证启动
     healthcheck:
-      # --socks5-hostname 表示让代理去解析 DNS，防止本地 DNS 污染导致检查失败
-      # 127.0.0.1:1080 替换为你的容器内部监听端口
       test: ["CMD", "curl", "-f", "--socks5", "127.0.0.1:1080", "https://www.google.com", "--connect-timeout", "5"]
-      interval: 1m      # 每隔 1 分钟检查一次
-      timeout: 10s      # 每次检查超过 10 秒视为超时
-      retries: 3        # 连续失败 3 次标记为 unhealthy
-      start_period: 30s # 容器启动后 30 秒内不计入失败（给服务留启动时间）
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     labels:
-      - "autoheal=true"  # 关键：打上这个标签，autoheal 才会管它
-#  autoheal:
-#    image: willfarrell/autoheal:latest
-#    container_name: autoheal
-#    restart: always
-#    environment:
-#      - AUTOHEAL_CONTAINER_LABEL=autoheal
-#    volumes:
-#      - /var/run/docker.sock:/var/run/docker.sock  # 必须挂载，以便它有权重启其他容器
+      - "autoheal=true"  # autoheal 容器据此重启 unhealthy 的服务
+    logging:
+      driver: json-file
+      options:
+        max-size: "3m"
+        max-file: "3"
+    volumes:
+      # Persists wg0.conf (WireGuard) and masque-config.json (MASQUE)
+      - warp-data:/etc/wireguard
 
 volumes:
   warp-data:

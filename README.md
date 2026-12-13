@@ -7,7 +7,7 @@
 >
 > *Please strictly comply with the laws and regulations of your country and region. Any legal disputes or consequences arising from illegal use of this project have nothing to do with this project and its authors.*
 
-[English](#english) | [中文说明](#chinese)
+[English](#english) | [中文说明](#chinese) | [FQA / 常见问题](FQA.md)
 
 ### 📊 Performance Comparison
 
@@ -189,7 +189,8 @@ python3 tests/socks5_e2e.py 127.0.0.1 1082 --udp-mode rejected
 
 * **WARP tunnel dual-stack** is enabled by default (`ENABLE_IPV6=1`), retaining the IPv6 address from `wgcf` and setting `AllowedIPs = 0.0.0.0/0, ::/0`.
 * **SOCKS listen**: default `BIND_ADDR=0.0.0.0` listens on IPv4. Set `BIND_ADDR=::` for IPv6 / dual-stack inbound connections.
-* **Disable dual-stack** anytime with `ENABLE_IPV6=0` on hosts where IPv6 breaks `wg-quick`.
+* **Disable dual-stack** anytime with `ENABLE_IPV6=0` on hosts where IPv6 breaks `wg-quick` (non-destructive: persistent `wg0.conf` is never mutated).
+* **Upgrading from an IPv4-only `wg0.conf` / `IPv6 unavailable`**: see [FQA.md](FQA.md#english) for backup and dual-stack regeneration steps.
 
 ### 🚀 Convert to HTTP Proxy
 
@@ -367,8 +368,9 @@ python3 tests/socks5_e2e.py 127.0.0.1 1082 --udp-mode rejected
 
 * 默认开启双栈（`ENABLE_IPV6=1`），保留 wgcf 配置中的 IPv6 地址，并写入 `AllowedIPs = 0.0.0.0/0, ::/0`。
 * 若要让 SOCKS 客户端通过 IPv6 连入，请设置 `BIND_ADDR=::`，并确保 Docker / 宿主机已启用 IPv6。
-* 若宿主环境 IPv6 异常导致 `wg-quick` 失败，可设 `ENABLE_IPV6=0` 回退纯 IPv4。
+* 若宿主环境 IPv6 异常导致 `wg-quick` 失败，可设 `ENABLE_IPV6=0` 回退纯 IPv4（无损切换，不会改写持久化 `wg0.conf`）。
 * 入站发布端口的回包路径会通过 IPv4 table 128 / IPv6 table 129 策略路由修复，避免非对称黑洞。
+* 若 `tests/socks5_e2e.py` 提示 `IPv6 unavailable`（如旧版纯 IPv4 `wg0.conf` 升级而来），请参阅 [FQA.md](FQA.md#中文) 中的备份与重生成双栈配置命令。
 
 ### 🚀 扩展用法：转换为 HTTP 代理
 

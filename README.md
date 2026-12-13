@@ -204,7 +204,7 @@ echo 'COMPOSE_PROFILES=http' >> .env
 docker compose up -d
 ```
 
-如需直接使用预构建镜像，可在 `docker-compose.yml` 中将 `socks-hub` 服务的 `image:` 指向 `ghcr.io/jonkimi/microwarp-http:latest`。
+`docker-compose.yml` 默认直接拉取 GHCR 预构建多架构镜像 `ghcr.io/jonkimi/microwarp-http:latest`（如需本地构建可取消 `build:` 注释）。
 
 验证 HTTP 代理出口与健康状态：
 

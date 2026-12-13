@@ -201,7 +201,7 @@ echo 'COMPOSE_PROFILES=http' >> .env
 docker compose up -d
 ```
 
-Prebuilt multi-arch images are published at `ghcr.io/jonkimi/microwarp-http:latest`.
+`docker-compose.yml` pulls the prebuilt multi-arch `ghcr.io/jonkimi/microwarp-http:latest` image by default (uncomment `build:` to build locally).
 
 Verify health and HTTP egress through WARP:
 

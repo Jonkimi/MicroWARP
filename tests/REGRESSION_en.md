@@ -233,7 +233,7 @@ curl -fsSI -H "Authorization: Bearer $TOKEN" \
 
 ### `T23` Opt-In `--profile http` Startup & Healthcheck
 ```bash
-docker compose --profile http up -d --build
+docker compose --profile http up -d
 docker inspect --format '{{.State.Health.Status}}' microwarp-http
 curl -fsS --max-time 8 -x http://127.0.0.1:40001 https://1.1.1.1/cdn-cgi/trace | grep -E '^(ip|warp)='
 curl -fsS --max-time 8 -x http://127.0.0.1:40001 https://api6.ipify.org

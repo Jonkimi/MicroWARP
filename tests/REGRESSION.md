@@ -329,7 +329,7 @@ curl -fsSI -H "Authorization: Bearer $TOKEN" \
 ### `T23` `--profile http` 按需启动与健康检查
 ```bash
 # 默认不启 socks-hub；使用 --profile http 或 COMPOSE_PROFILES=http 启动
-docker compose --profile http up -d --build
+docker compose --profile http up -d
 
 # 检查健康状态变为 healthy（内置 /usr/local/bin/healthcheck.sh 校验 warp=on|plus）
 docker inspect --format '{{.State.Health.Status}}' microwarp-http

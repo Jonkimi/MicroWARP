@@ -1,7 +1,8 @@
 services:
   microwarp:
-    #image: ghcr.io/jonkimi/microwarp:latest
-    build: .
+    image: ghcr.io/jonkimi/microwarp:latest
+    # 如需本地构建可取消下方注释：
+    # build: .
     container_name: microwarp
     restart: always
     ports:
@@ -82,9 +83,10 @@ services:
   # 或在 .env 中设置 COMPOSE_PROFILES=http（与 autoheal 叠加可用 COMPOSE_PROFILES=http,autoheal）
   socks-hub:
     profiles: ["http"]
-    #image: ghcr.io/jonkimi/microwarp-http:latest
-    build:
-      context: ./http-proxy
+    image: ghcr.io/jonkimi/microwarp-http:latest
+    # 如需本地构建可取消下方注释：
+    # build:
+    #   context: ./http-proxy
     container_name: microwarp-http
     restart: always
     depends_on:
